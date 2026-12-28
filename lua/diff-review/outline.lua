@@ -11,12 +11,16 @@ end
 register_kind("Action", 27)
 register_kind("Question", 28)
 register_kind("Disagreement", 29)
+register_kind("QuestionableDesign", 30)
+register_kind("PossibleMistake", 31)
+register_kind("MoreInformation", 32)
+register_kind("Note", 33)
 
 local TAGS = {
-  { "QD", "Enum", "^[Qq][Dd]%s*:?%s*(.*)$" },
-  { "QD", "Enum", "^[Qq]uestionable [Dd]esign%s*:?%s*(.*)$" },
-  { "PM", "EnumMember", "^[Pp][Mm]%s*:?%s*(.*)$" },
-  { "PM", "EnumMember", "^[Pp]ossible [Mm]istake%s*:?%s*(.*)$" },
+  { "QD", "QuestionableDesign", "^[Qq][Dd]%s*:?%s*(.*)$" },
+  { "QD", "QuestionableDesign", "^[Qq]uestionable [Dd]esign%s*:?%s*(.*)$" },
+  { "PM", "PossibleMistake", "^[Pp][Mm]%s*:?%s*(.*)$" },
+  { "PM", "PossibleMistake", "^[Pp]ossible [Mm]istake%s*:?%s*(.*)$" },
   { "Q", "Question", "^[Qq]%s*:%s*(.*)$" },
   { "A", "Action", "^[Aa]ction%s*:?%s*(.*)$" },
   { "A", "Action", "^[Aa]%s*:%s*(.*)$" },
@@ -48,7 +52,7 @@ local function classify_question(body)
       return spec[1], spec[2], rest
     end
   end
-  return "Note", "Key", body
+  return "Note", "Note", body
 end
 
 local function span(lines, start_lnum, end_lnum)
@@ -70,7 +74,7 @@ local function note_symbol(lines, note)
     kind = SymbolKind.Disagreement
   elseif note.reply == "info" then
     name = "More information needed"
-    kind = SymbolKind.String
+    kind = SymbolKind.MoreInformation
     if question == "" then
       question = note.info or ""
     end

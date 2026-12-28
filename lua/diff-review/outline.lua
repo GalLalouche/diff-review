@@ -3,14 +3,23 @@ local M = {}
 local links = require("diff-review.links")
 local SymbolKind = vim.lsp.protocol.SymbolKind
 
+local function register_kind(name, id)
+  SymbolKind[name] = id
+  SymbolKind[id] = name
+end
+
+register_kind("Action", 27)
+register_kind("Question", 28)
+register_kind("Disagreement", 29)
+
 local TAGS = {
   { "QD", "Enum", "^[Qq][Dd]%s*:?%s*(.*)$" },
   { "QD", "Enum", "^[Qq]uestionable [Dd]esign%s*:?%s*(.*)$" },
   { "PM", "EnumMember", "^[Pp][Mm]%s*:?%s*(.*)$" },
   { "PM", "EnumMember", "^[Pp]ossible [Mm]istake%s*:?%s*(.*)$" },
-  { "Q", "Interface", "^[Qq]%s*:%s*(.*)$" },
-  { "A", "String", "^[Aa]ction%s*:?%s*(.*)$" },
-  { "A", "String", "^[Aa]%s*:%s*(.*)$" },
+  { "Q", "Question", "^[Qq]%s*:%s*(.*)$" },
+  { "A", "Action", "^[Aa]ction%s*:?%s*(.*)$" },
+  { "A", "Action", "^[Aa]%s*:%s*(.*)$" },
 }
 
 local function snippet(text, limit)
@@ -55,10 +64,10 @@ local function note_symbol(lines, note)
   local kind
   if note.reply == "ai" then
     name = "AI #" .. note.id
-    kind = SymbolKind.String
+    kind = SymbolKind.Action
   elseif note.reply == "disagreement" then
     name = "D #" .. note.id
-    kind = SymbolKind.Event
+    kind = SymbolKind.Disagreement
   elseif note.reply == "info" then
     name = "More information needed"
     kind = SymbolKind.String

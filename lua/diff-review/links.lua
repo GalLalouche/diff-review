@@ -1,6 +1,8 @@
 local M = {}
 
 local ns = vim.api.nvim_create_namespace("diff_review_links")
+local AI_REF = "AI%s*#%s*(%d+)"
+local DIS_REF = "[Dd]isagreement%s*:?%s*#%s*(%d+)"
 
 local function setup_highlights()
   vim.api.nvim_set_hl(0, "DiffReviewLink", { link = "Underlined", default = true })
@@ -84,7 +86,7 @@ local function find_disagreement_def(lines, sections, target_id)
     return nil
   end
   for lnum = sec.body_start, sec.body_end do
-    local s, e, id = lines[lnum]:find("^%s*[Dd]isagreement%s*#(%d+)[:]?")
+    local s, e, id = lines[lnum]:find("^%s*" .. DIS_REF .. "[:]?")
     if not s then
       s, e, id = lines[lnum]:find("^%s*(%d+)%.")
     end
@@ -96,19 +98,23 @@ local function find_disagreement_def(lines, sections, target_id)
   return nil
 end
 
-local function find_inline_ref(lines, diff_end, pattern, target_id)
-  for lnum = 1, diff_end do
-    local init = 1
-    local line = lines[lnum]
-    while init <= #line do
-      local s, e, id = line:find(pattern, init)
-      if not s then
-        break
+local function find_inline_ref(lines, pattern, target_id)
+  for lnum, line in ipairs(lines) do
+    -- Inline replies are #<< lines. The summary repeats the same words, and a
+    -- section header can sit above a later reply, so don't stop at diff_end.
+    local note_at = line:find("#<<", 1, true)
+    if note_at then
+      local init = note_at
+      while init <= #line do
+        local s, e, id = line:find(pattern, init)
+        if not s then
+          break
+        end
+        if tonumber(id) == target_id then
+          return { lnum = lnum, col = s - 1, end_col = e }
+        end
+        init = e + 1
       end
-      if tonumber(id) == target_id then
-        return { lnum = lnum, col = s - 1, end_col = e }
-      end
-      init = e + 1
     end
   end
   return nil
@@ -139,8 +145,8 @@ end
 
 local function find_ref_in_note_block(lines, diff_end, cursor_lnum, cursor_col)
   local line = lines[cursor_lnum]
-  local ai_match, ai_exact = find_token_on_line(line, "AI%s*#(%d+)", cursor_col)
-  local dis_match, dis_exact = find_token_on_line(line, "[Dd]isagreement%s*#(%d+)", cursor_col)
+  local ai_match, ai_exact = find_token_on_line(line, AI_REF, cursor_col)
+  local dis_match, dis_exact = find_token_on_line(line, DIS_REF, cursor_col)
 
   if ai_exact then
     return "ai", ai_match.id
@@ -161,11 +167,11 @@ local function find_ref_in_note_block(lines, diff_end, cursor_lnum, cursor_col)
       if not (next_line:match("^#>>") or next_line:match("^#<<")) then
         break
       end
-      local m_ai = find_token_on_line(next_line, "AI%s*#(%d+)")
+      local m_ai = find_token_on_line(next_line, AI_REF)
       if m_ai then
         return "ai", m_ai.id
       end
-      local m_dis = find_token_on_line(next_line, "[Dd]isagreement%s*#(%d+)")
+      local m_dis = find_token_on_line(next_line, DIS_REF)
       if m_dis then
         return "disagreement", m_dis.id
       end
@@ -310,7 +316,7 @@ function M.goto_link()
   else
     local ai_id = current_section_entry(lines, sections.action_items, cursor_lnum, "^%s*(%d+)%.")
     if ai_id then
-      local target = find_inline_ref(lines, diff_end, "AI%s*#(%d+)", ai_id)
+      local target = find_inline_ref(lines, AI_REF, ai_id)
       if target then
         jump_to(win, target)
       else
@@ -323,11 +329,11 @@ function M.goto_link()
       lines,
       sections.disagreements,
       cursor_lnum,
-      "^%s*[Dd]isagreement%s*#(%d+)[:]?",
+      "^%s*" .. DIS_REF .. "[:]?",
       "^%s*(%d+)%."
     )
     if dis_id then
-      local target = find_inline_ref(lines, diff_end, "[Dd]isagreement%s*#(%d+)", dis_id)
+      local target = find_inline_ref(lines, DIS_REF, dis_id)
       if target then
         jump_to(win, target)
       else
@@ -367,8 +373,8 @@ function M.highlight_buf(buf)
 
   for lnum = 1, diff_end do
     local line = lines[lnum]
-    add_pattern_highlights(lnum, line, "AI%s*#%d+")
-    add_pattern_highlights(lnum, line, "[Dd]isagreement%s*#%d+")
+    add_pattern_highlights(lnum, line, "AI%s*#%s*%d+")
+    add_pattern_highlights(lnum, line, "[Dd]isagreement%s*:?%s*#%s*%d+")
   end
 
   if sections.action_items then
@@ -388,7 +394,7 @@ function M.highlight_buf(buf)
   if sections.disagreements then
     for lnum = sections.disagreements.body_start, sections.disagreements.body_end do
       local line = lines[lnum]
-      local s, e = line:find("^%s*[Dd]isagreement%s*#%d+[:]?")
+      local s, e = line:find("^%s*[Dd]isagreement%s*:?%s*#%s*%d+[:]?")
       if not s then
         s, e = line:find("^%s*%d+%.")
       end

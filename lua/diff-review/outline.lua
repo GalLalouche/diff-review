@@ -240,6 +240,37 @@ function M.symbols(lines)
   return symbols
 end
 
+local function flatten(symbols, uri, container, query, out)
+  for _, symbol in ipairs(symbols) do
+    if query == "" or symbol.name:lower():find(query, 1, true) then
+      local item = {
+        name = symbol.name,
+        kind = symbol.kind,
+        location = { uri = uri, range = symbol.selectionRange },
+      }
+      if container then
+        item.containerName = container
+      end
+      table.insert(out, item)
+    end
+    if symbol.children then
+      flatten(symbol.children, uri, symbol.name, query, out)
+    end
+  end
+end
+
+function M.workspace_symbols(query)
+  query = (query or ""):lower()
+  local out = {}
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].filetype == "diff" then
+      local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+      flatten(M.symbols(lines), vim.uri_from_bufnr(buf), nil, query, out)
+    end
+  end
+  return out
+end
+
 local function buf_for(uri)
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
     if vim.api.nvim_buf_is_loaded(buf) and vim.uri_from_bufnr(buf) == uri then
@@ -328,6 +359,7 @@ local function handle(method, params)
       capabilities = {
         positionEncoding = "utf-8",
         documentSymbolProvider = true,
+        workspaceSymbolProvider = true,
         definitionProvider = true,
         hoverProvider = true,
       },
@@ -335,6 +367,9 @@ local function handle(method, params)
   end
   if method == "shutdown" then
     return nil, nil
+  end
+  if method == "workspace/symbol" then
+    return nil, M.workspace_symbols(params and params.query)
   end
   if method == "textDocument/documentSymbol" then
     local lines = lines_for(params.textDocument.uri)

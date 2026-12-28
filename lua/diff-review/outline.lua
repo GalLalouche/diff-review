@@ -9,8 +9,8 @@ local TAGS = {
   { "PM", "EnumMember", "^[Pp][Mm]%s*:?%s*(.*)$" },
   { "PM", "EnumMember", "^[Pp]ossible [Mm]istake%s*:?%s*(.*)$" },
   { "Q", "Interface", "^[Qq]%s*:%s*(.*)$" },
-  { "A", "Method", "^[Aa]ction%s*:?%s*(.*)$" },
-  { "A", "Method", "^[Aa]%s*:%s*(.*)$" },
+  { "A", "String", "^[Aa]ction%s*:?%s*(.*)$" },
+  { "A", "String", "^[Aa]%s*:%s*(.*)$" },
 }
 
 local function snippet(text, limit)
@@ -55,7 +55,7 @@ local function note_symbol(lines, note)
   local kind
   if note.reply == "ai" then
     name = "AI #" .. note.id
-    kind = SymbolKind.Constant
+    kind = SymbolKind.String
   elseif note.reply == "disagreement" then
     name = "D #" .. note.id
     kind = SymbolKind.Event
@@ -129,6 +129,29 @@ local function hunk_name(line)
   return line
 end
 
+local function hunk_kind(name)
+  local lower = name:lower()
+  local function word(text)
+    return lower:find("%f[%w]" .. text .. "%f[%W]")
+  end
+  if word("interface") then
+    return SymbolKind.Interface
+  end
+  if word("enum") then
+    return SymbolKind.Enum
+  end
+  if word("struct") then
+    return SymbolKind.Struct
+  end
+  if word("class") or word("record") then
+    return SymbolKind.Class
+  end
+  if word("def") or name:find("%(") then
+    return SymbolKind.Method
+  end
+  return SymbolKind.Function
+end
+
 function M.symbols(lines)
   local diff_end = links.diff_end(lines)
   local files = {}
@@ -197,7 +220,7 @@ function M.symbols(lines)
         end
         table.insert(children, {
           name = hunk.name,
-          kind = SymbolKind.Function,
+          kind = hunk_kind(hunk.name),
           range = span(lines, hunk.lnum, hunk_end),
           selectionRange = span(lines, hunk.lnum, hunk.lnum),
           children = notes,

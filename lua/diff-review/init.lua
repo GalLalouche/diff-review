@@ -7,6 +7,7 @@ M.defaults = {
     prev_file = "[f",
     next_action_item = "]a",
     prev_action_item = "[a",
+    document_symbol = "gO",
   },
 }
 
@@ -28,6 +29,8 @@ function M.setup(opts)
 
   local links = require("diff-review.links")
   links.setup(M.config)
+
+  require("diff-review.outline").setup(M.config)
 
   vim.api.nvim_create_user_command("DiffReview", function()
     local state = sticky.toggle() and "enabled" or "disabled"

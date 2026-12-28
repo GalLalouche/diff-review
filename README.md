@@ -37,8 +37,12 @@ These apply in `diff` buffers, including `.answer` files.
 | Key | Action |
 | --- | --- |
 | `gd` | Jump between an inline `AI #n` or `Disagreement #n` and its summary entry |
+| `gO` | Outline of files, hunks, and review notes |
+| `K` | Hover the other side of the note under the cursor, when `K` was not already mapped |
 | `]f` / `[f` | Next / previous file |
 | `]a` / `[a` | Next / previous inline action item |
+
+The outline is an in-process language server named `diff-review`. `vim.lsp.buf.document_symbol()` and outline plugins (Aerial, Telescope) see the same tree: each diff file, the hunks that contain a note, and the note (`Q`, `QD`, `PM`, `D #n`, `AI #n`, or more information needed). `textDocument/definition` is the same jump as `gd`.
 
 `:DiffReview` toggles the sticky file and hunk header.
 
@@ -52,6 +56,7 @@ opts = {
     prev_file = "[f",
     next_action_item = "]a",
     prev_action_item = "[a",
+    document_symbol = "gO",
   },
 }
 ```

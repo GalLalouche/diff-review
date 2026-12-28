@@ -168,6 +168,35 @@ local function note_line(line)
   return line:match("^#>>") or line:match("^#<<")
 end
 
+-- A note is one run of #>> lines plus the #<< reply under it. A later #>> is the next note.
+function M.note_bounds(lines, lnum, limit)
+  limit = limit or #lines
+  if lnum < 1 or lnum > limit or not lines[lnum] or not note_line(lines[lnum]) then
+    return nil
+  end
+  local first = lnum
+  if lines[lnum]:match("^#<<") then
+    while first > 1 and lines[first - 1]:match("^#<<") do
+      first = first - 1
+    end
+    while first > 1 and lines[first - 1]:match("^#>>") do
+      first = first - 1
+    end
+  else
+    while first > 1 and lines[first - 1]:match("^#>>") do
+      first = first - 1
+    end
+  end
+  local last = first
+  while last < limit and lines[last + 1] and lines[last + 1]:match("^#>>") do
+    last = last + 1
+  end
+  while last < limit and lines[last + 1] and lines[last + 1]:match("^#<<") do
+    last = last + 1
+  end
+  return first, last
+end
+
 local function dis_match_on_line(line, cursor_col)
   local match, exact = find_token_on_line(line, DIS_REF, cursor_col)
   if not match then
@@ -195,14 +224,7 @@ local function find_ref_in_note_block(lines, diff_end, cursor_lnum, cursor_col)
   end
 
   if note_line(line) then
-    local first = cursor_lnum
-    while first > 1 and note_line(lines[first - 1]) do
-      first = first - 1
-    end
-    local last = cursor_lnum
-    while last < diff_end and note_line(lines[last + 1]) do
-      last = last + 1
-    end
+    local first, last = M.note_bounds(lines, cursor_lnum, diff_end)
     for lnum = first, last do
       local m_ai = find_token_on_line(lines[lnum], AI_REF)
       if m_ai then
@@ -321,70 +343,96 @@ function M.prev_action_item()
   cycle_targets(collect_inline_action_items(lines, diff_end), -1, "No action items found in diff")
 end
 
-function M.goto_link()
-  local win = vim.api.nvim_get_current_win()
-  local buf = vim.api.nvim_win_get_buf(win)
-  local cursor = vim.api.nvim_win_get_cursor(win)
-  local cursor_lnum, cursor_col = cursor[1], cursor[2]
+local function disagreement_id_at(lines, sections, cursor_lnum)
+  local dis_sec = sections.disagreements
+  if not dis_sec or cursor_lnum < dis_sec.body_start or cursor_lnum > dis_sec.body_end then
+    return nil
+  end
+  if lines[cursor_lnum]:match("^%s*$") or lines[cursor_lnum]:match("^#+$") then
+    return nil
+  end
+  for lnum = cursor_lnum, dis_sec.body_start, -1 do
+    if lines[lnum]:match("^%s*$") then
+      break
+    end
+    local id = dis_token(lines[lnum])
+    if id then
+      return id
+    end
+  end
+  return nil
+end
 
-  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+-- The other end of an AI or disagreement link. The second return is the
+-- warning to show when the note is recognized but its partner is missing.
+local function counterpart(lines, cursor_lnum, cursor_col)
   local sections = parse_sections(lines)
   local diff_end = get_diff_end(sections, #lines)
 
   if cursor_lnum <= diff_end then
     local kind, id = find_ref_in_note_block(lines, diff_end, cursor_lnum, cursor_col)
     if kind == "ai" then
-      local target = find_action_item_def(lines, sections, id)
-      if target then
-        jump_to(win, target)
-      else
-        vim.notify("diff-review: Action item #" .. id .. " not found", vim.log.levels.WARN)
-      end
-      return
+      return find_action_item_def(lines, sections, id), "Action item #" .. id .. " not found"
     elseif kind == "disagreement" then
-      local target = find_disagreement_def(lines, sections, id)
-      if target then
-        jump_to(win, target)
-      else
-        vim.notify("diff-review: Disagreement #" .. id .. " not found", vim.log.levels.WARN)
-      end
-      return
+      return find_disagreement_def(lines, sections, id), "Disagreement #" .. id .. " not found"
     end
-  else
-    local ai_id = current_section_entry(lines, sections.action_items, cursor_lnum, "^%s*(%d+)%.")
-    if ai_id then
-      local target = find_inline_ref(lines, AI_REF, ai_id)
-      if target then
-        jump_to(win, target)
-      else
-        vim.notify("diff-review: Inline AI #" .. ai_id .. " not found", vim.log.levels.WARN)
-      end
-      return
-    end
+    return nil, nil
+  end
 
-    local dis_id = nil
-    local dis_sec = sections.disagreements
-    if dis_sec and cursor_lnum >= dis_sec.body_start and cursor_lnum <= dis_sec.body_end
-      and not lines[cursor_lnum]:match("^%s*$") and not lines[cursor_lnum]:match("^#+$") then
-      for lnum = cursor_lnum, dis_sec.body_start, -1 do
-        if lines[lnum]:match("^%s*$") then
-          break
-        end
-        dis_id = dis_token(lines[lnum])
-        if dis_id then
-          break
-        end
-      end
-    end
-    if dis_id then
-      local target = find_inline_ref(lines, DIS_REF, dis_id) or find_inline_ref(lines, DIS_TAG, dis_id)
-      if target then
-        jump_to(win, target)
-      else
-        vim.notify("diff-review: Inline Disagreement #" .. dis_id .. " not found", vim.log.levels.WARN)
-      end
-      return
-    end
+  local ai_id = current_section_entry(lines, sections.action_items, cursor_lnum, "^%s*(%d+)%.")
+  if ai_id then
+    return find_inline_ref(lines, AI_REF, ai_id), "Inline AI #" .. ai_id .. " not found"
+  end
+
+  local dis_id = disagreement_id_at(lines, sections, cursor_lnum)
+  if dis_id then
+    local target = find_inline_ref(lines, DIS_REF, dis_id) or find_inline_ref(lines, DIS_TAG, dis_id)
+    return target, "Inline Disagreement #" .. dis_id .. " not found"
+  end
+  return nil, nil
+end
+
+function M.counterpart(lines, lnum, col)
+  local target = counterpart(lines, lnum, col)
+  return target
+end
+
+function M.diff_end(lines)
+  return get_diff_end(parse_sections(lines), #lines)
+end
+
+function M.note_reply(line)
+  if not line:find("#<<", 1, true) then
+    return nil
+  end
+  local _, _, ai = line:find(AI_REF)
+  if ai then
+    return "ai", tonumber(ai)
+  end
+  local dis = dis_match_on_line(line)
+  if dis then
+    return "disagreement", dis.id
+  end
+  local info = line:match("^#<<%s*[Mm]ore information needed%s*:?%s*(.*)$")
+  if info then
+    return "info", info
+  end
+  return nil
+end
+
+function M.goto_link()
+  local win = vim.api.nvim_get_current_win()
+  local buf = vim.api.nvim_win_get_buf(win)
+  local cursor = vim.api.nvim_win_get_cursor(win)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local target, err = counterpart(lines, cursor[1], cursor[2])
+  if target then
+    jump_to(win, target)
+    return
+  end
+  if err then
+    vim.notify("diff-review: " .. err, vim.log.levels.WARN)
+    return
   end
 
   vim.cmd("normal! gd")
